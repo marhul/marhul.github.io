@@ -25,6 +25,7 @@
 #define DEF_STEPS_PER_MM 500.0f  // 200 kroků x 16 mikrokroků x převod 50 / asi 320 mm na plné cívce
                                  // (první vrstva lanka asi 540; polohu stejně hlídá enkodér)
 #define DEF_MAX_TRAVEL   3000.0f // největší povolené odvinutí [mm]
+#define DEF_MIN_HEIGHT   100.0f  // v režimu výšky: níž než takhle vysoko nad podlahu radar nesjede [mm]
 #define DEF_V_MAX        15.0f   // rychlost [mm/s]
 #define DEF_ACCEL        20.0f   // zrychlení [mm/s2]
 

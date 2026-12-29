@@ -8,7 +8,7 @@ struct Calibration {
   float mm[MAX];
   int n = 0;
 
-  struct Result { bool ok; const char* why; float mmPerRev; float rms; float worst; };
+  struct Result { bool ok; const char* why; float mmPerRev; float rms; float worst; double rev0, mm0; };
 
   void clear() { n = 0; }
   bool add(float r, float m) {
@@ -19,7 +19,7 @@ struct Calibration {
 
   // nominal hlídá hrubé omyly (překlep, zaměněné A/B).
   Result fit(float nominal) const {
-    Result res = {false, "", 0, 0, 0};
+    Result res = {false, "", 0, 0, 0, 0, 0};
     if (n < 2) { res.why = "jsou potreba aspon 2 body"; return res; }
     double sr = 0, sm = 0;
     for (int i = 0; i < n; i++) { sr += rev[i]; sm += mm[i]; }
@@ -40,7 +40,7 @@ struct Calibration {
       ss += e * e;
       if (fabs(e) > res.worst) res.worst = fabs(e);
     }
-    res.ok = true; res.why = "ok"; res.mmPerRev = k; res.rms = sqrt(ss / n);
+    res.ok = true; res.why = "ok"; res.mmPerRev = k; res.rms = sqrt(ss / n); res.rev0 = ar; res.mm0 = am;
     return res;
   }
 };

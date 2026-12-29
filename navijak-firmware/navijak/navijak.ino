@@ -18,11 +18,12 @@ static_assert(PIN_ENC_A < 16 && PIN_ENC_B < 16, "Enkoder musi byt na GPIO 0-15 (
 struct Settings {
   uint32_t magic;
   float mmPerRev, stepsPerMm, maxTravel, vMax, accel;
-  int8_t encDir, motorDir, hasHome, reserved;
+  float h0, minHeight;                    // režim výšky: výška radaru v nule, nejnižší výška
+  int8_t encDir, motorDir, hasHome, heightMode;
   char apPass[16], ssid[33], pass[65];
   uint32_t crc;
 };
-static const uint32_t MAGIC = 0x4E415631;
+static const uint32_t MAGIC = 0x4E415632;
 static Settings cfg;
 
 static uint32_t crc32(const uint8_t* p, size_t n) {
@@ -48,6 +49,14 @@ static float zeroMm = 0;
 static float revs() { return (float)(cfg.encDir * quad.count) / ENC_CPR; }
 static float position() {
   return (float)(cfg.encDir * (quad.count - zeroCount)) * cfg.mmPerRev / ENC_CPR + zeroMm;
+}
+// Uživatel zadává buď odvinutou délku, nebo výšku radaru nad podlahou.
+// Výška = výška v horní poloze minus odvinutá délka. Převod je stejný oběma směry.
+static float convert(float x) { return cfg.heightMode ? cfg.h0 - x : x; }
+static float toPos(float user) {
+  float p = convert(user);
+  if (p < 0 && p > -0.01f) p = 0;                      // zaokrouhlení na horním dorazu
+  return p;
 }
 static void setPosition(float mm) { zeroCount = quad.count; zeroMm = mm; }
 
@@ -111,7 +120,7 @@ static void motorEnable(bool on) { motorOn = on; digitalWrite(PIN_EN, on ? LOW :
 static void applySettings() {
   motion.cfg.vMax = cfg.vMax;
   motion.cfg.accel = cfg.accel;
-  motion.cfg.maxTravel = cfg.maxTravel;
+  motion.cfg.maxTravel = cfg.heightMode ? min(cfg.maxTravel, cfg.h0 - cfg.minHeight) : cfg.maxTravel;
   motion.cfg.hasHome = cfg.hasHome;
 }
 static void saveSettings() {
@@ -126,7 +135,7 @@ static void loadSettings() {
   memset(&cfg, 0, sizeof cfg);
   cfg.magic = MAGIC;
   cfg.mmPerRev = DEF_MM_PER_REV; cfg.stepsPerMm = DEF_STEPS_PER_MM;
-  cfg.maxTravel = DEF_MAX_TRAVEL; cfg.vMax = DEF_V_MAX; cfg.accel = DEF_ACCEL;
+  cfg.maxTravel = DEF_MAX_TRAVEL; cfg.minHeight = DEF_MIN_HEIGHT; cfg.vMax = DEF_V_MAX; cfg.accel = DEF_ACCEL;
   cfg.encDir = 1; cfg.motorDir = 1; cfg.hasHome = 1;
   static const char abc[] = "abcdefghjkmnpqrstuvwxyz23456789";
   for (int i = 0; i < 10; i++) cfg.apPass[i] = abc[os_random() % (sizeof abc - 1)];
@@ -162,15 +171,16 @@ static bool number(const String& s, float& out) {
 }
 
 static String setValue(const String& key, float x) {
-  if (key == "mmrev")        { if (!(x >= 20 && x <= 1000)) return err("20 az 1000"); float p = position(); cfg.mmPerRev = x; setPosition(p); motion.referenced = false; }
+  if (key == "mmrev")        { if (!(x >= 20 && x <= 1000)) return err("20 az 1000"); cfg.mmPerRev = x; }
   else if (key == "stepsmm") { if (!(x >= 1 && x <= 5000)) return err("1 az 5000"); cfg.stepsPerMm = x; }
   else if (key == "max")     { if (!(x >= 10 && x <= 50000)) return err("10 az 50000"); cfg.maxTravel = x; }
+  else if (key == "minheight") { if (!(x >= 0 && x <= 20000)) return err("0 az 20000"); if (cfg.heightMode && x > cfg.h0 - 10) return err("je to vys nez horni poloha"); cfg.minHeight = x; }
   else if (key == "speed")   { if (!(x >= 1 && x <= 100)) return err("1 az 100"); cfg.vMax = x; }
   else if (key == "accel")   { if (!(x >= 2 && x <= 200)) return err("2 az 200"); cfg.accel = x; }
   else if (key == "encdir")  { if (fabsf(x) != 1) return err("1 nebo -1"); cfg.encDir = x; setPosition(0); motion.referenced = false; calib.clear(); }
   else if (key == "motordir"){ if (fabsf(x) != 1) return err("1 nebo -1"); cfg.motorDir = x; }
   else if (key == "home")    { if (x != 0 && x != 1) return err("0 nebo 1"); cfg.hasHome = x; }
-  else return err("neznamy nazev (mmrev stepsmm max speed accel encdir motordir home)");
+  else return err("neznamy nazev (mmrev stepsmm max minheight speed accel encdir motordir home)");
   if (cfg.vMax * cfg.stepsPerMm > MAX_STEP_RATE) {
     cfg.vMax = MAX_STEP_RATE / cfg.stepsPerMm;
     applySettings(); saveSettings();
@@ -184,20 +194,21 @@ static const char HELP[] =
   "go X | jog D | stop | off | on | home | zero [X] | ack\n"
   "point SKUTECNA_DELKA | points | clear | fit\n"
   "seq OD DO KROK SEKUNDY | r UDAJ_RADARU | csv\n"
-  "set mmrev|stepsmm|max|speed|accel|encdir|motordir|home HODNOTA\n"
+  "height VYSKA_NAD_PODLAHOU | height off\n"
+  "set mmrev|stepsmm|max|minheight|speed|accel|encdir|motordir|home HODNOTA\n"
   "status | wifi | wifi SSID;HESLO | wifi off | reboot";
 
 static String statusJson() {
   static const char* const ST[] = {"stojí", "odvíjí", "navíjí", "ustaluje se", "zastavuje",
                                    "hledá nulu", "hledá nulu", "hledá nulu", "hledá nulu", "porucha"};
-  char b[512];
+  char b[560];
   snprintf(b, sizeof b,
     "{\"pos\":%.3f,\"target\":%.3f,\"v\":%.2f,\"state\":\"%s\",\"busy\":%d,\"fault\":\"%s\",\"ref\":%d,\"motor\":%d,"
     "\"count\":%d,\"revs\":%.4f,\"encErr\":%u,\"mmrev\":%.4f,\"home\":%d,\"points\":%d,"
-    "\"seqRun\":%d,\"seqDone\":%d,\"seqTotal\":%d}",
-    position(), motion.target, motion.v, ST[motion.state], motion.busy(), motion.fault, motion.referenced, motorOn,
+    "\"heightMode\":%d,\"top\":%.1f,\"lowest\":%.1f,\"seqRun\":%d,\"seqDone\":%d,\"seqTotal\":%d}",
+    convert(position()), convert(motion.target), motion.v, ST[motion.state], motion.busy(), motion.fault, motion.referenced, motorOn,
     (int)quad.count, revs(), (unsigned)quad.errors, cfg.mmPerRev, digitalRead(PIN_HOME) == HIGH, calib.n,
-    seq.running, seq.count, seq.total);
+    cfg.heightMode, cfg.h0, convert(motion.cfg.maxTravel), seq.running, seq.count, seq.total);
   return b;
 }
 
@@ -231,7 +242,7 @@ static String run(String line) {
   if (cmd == "csv") return "tabulka je na adrese /api/csv";
   if (cmd == "points") {
     String s = "otacky;skutecna_mm";
-    for (int i = 0; i < calib.n; i++) s += "\n" + String(calib.rev[i], 4) + ";" + String(calib.mm[i], 2);
+    for (int i = 0; i < calib.n; i++) s += "\n" + String(calib.rev[i], 4) + ";" + String(cfg.heightMode ? -calib.mm[i] : calib.mm[i], 2);
     return s;
   }
 
@@ -239,25 +250,41 @@ static String run(String line) {
   if (motion.busy() || seq.running) return err("navijak jede, nejdriv stop");
   if (cmd == "ack")  { motion.ack(); return "ok"; }
   if (cmd == "on")   { motorEnable(true); return "ok"; }
-  if (cmd == "go")   { if (!num) return err("chybi cislo"); const char* e = motion.go(position(), x); if (!e) motorEnable(true); return err(e); }
-  if (cmd == "jog")  { if (!num) return err("chybi cislo"); const char* e = motion.jog(position(), x); if (!e) motorEnable(true); return err(e); }
+  if (cmd == "go")   { if (!num) return err("chybi cislo"); const char* e = motion.go(position(), toPos(x)); if (!e) motorEnable(true); return err(e); }
+  if (cmd == "jog")  { if (!num) return err("chybi cislo"); const char* e = motion.jog(position(), cfg.heightMode ? -x : x); if (!e) motorEnable(true); return err(e); }
   if (cmd == "home") { const char* e = motion.home(); if (!e) motorEnable(true); return err(e); }
   if (cmd == "zero") {
     if (arg.length() && !num) return err("chybne cislo");
-    if (!(x >= 0 && x <= cfg.maxTravel)) return err("mimo rozsah");
+    if (cfg.heightMode && arg.length()) return err("v rezimu vysky pouzij height");
+    if (!(x >= 0 && x <= motion.cfg.maxTravel)) return err("mimo rozsah");
     setPosition(x); motion.referenced = true; return "ok";
+  }
+  if (cmd == "height") {                                     // aktuální výška radaru změřená pásmem
+    calib.clear();                                           // body v jiném režimu mají jiný význam
+    if (arg == "off") { cfg.heightMode = 0; applySettings(); saveSettings(); return "ok, zadava se odvinuta delka"; }
+    if (!num || !(x > 0 && x <= 50000)) return err("napis vysku v mm");
+    if (!motion.referenced) return err("nejdriv najdi horni polohu (home nebo zero)");
+    float top = x + position();
+    if (top - cfg.minHeight < 10) return err("horni poloha je moc nizko");
+    cfg.h0 = top; cfg.heightMode = 1;
+    applySettings(); saveSettings();
+    return "ok, horni poloha " + String(cfg.h0, 1) + " mm, nejniz " + String(convert(motion.cfg.maxTravel), 1) + " mm";
   }
   if (cmd == "point") {
     if (!num) return err("napis skutecnou delku v mm");
-    return calib.add(revs(), x) ? "ok, bodu: " + String(calib.n) : err("bodu je uz 20, dej clear");
+    return calib.add(revs(), cfg.heightMode ? -x : x) ? "ok, bodu: " + String(calib.n) : err("bodu je uz 20, dej clear");
   }
   if (cmd == "clear") { calib.clear(); return "ok"; }
   if (cmd == "fit") {
     Calibration::Result r = calib.fit(cfg.mmPerRev);
     if (!r.ok) return err(r.why);
+    if (cfg.heightMode && motion.referenced && zeroMm == 0) {  // z bodů plyne i přesná výška horní polohy
+      double zeroRev = (double)(cfg.encDir * zeroCount) / ENC_CPR;
+      cfg.h0 = -(r.mm0 + r.mmPerRev * (zeroRev - r.rev0));
+    }
     String s = setValue("mmrev", r.mmPerRev);
     return s + ": " + String(r.mmPerRev, 4) + " mm/ot, odchylka bodu rms " + String(r.rms, 2) +
-           " mm, nejvetsi " + String(r.worst, 2) + " mm. Znovu nastav nulu.";
+           " mm, nejvetsi " + String(r.worst, 2) + " mm" + (cfg.heightMode ? ", horni poloha " + String(cfg.h0, 1) + " mm" : String());
   }
   if (cmd == "seq") {
     float a, b, s, d;
@@ -265,7 +292,8 @@ static String run(String line) {
     if (sscanf(t.c_str(), "%f %f %f %f", &a, &b, &s, &d) != 4) return err("seq OD DO KROK SEKUNDY");
     if (motion.state == Motion::FAULT) return err("nejdriv potvrd chybu (ack)");
     if (!motion.referenced) return err("neni nastavena nula (home nebo zero)");
-    if (!(min(a, b) >= 0 && max(a, b) <= cfg.maxTravel)) return err("rada je mimo rozsah");
+    float pa = toPos(a), pb = toPos(b);
+    if (!(min(pa, pb) >= 0 && max(pa, pb) <= motion.cfg.maxTravel)) return err("rada je mimo rozsah");
     const char* e = seq.start(a, b, s, d);
     if (!e) { motorEnable(true); seqMoving = true; seqSent = -1; }
     return e ? err(e) : "ok, bodu: " + String(seq.total);
@@ -370,11 +398,11 @@ void setup() {
 
 // Vyšle naviják na bod řady. Vrací true, dokud jízda trvá.
 static bool seqStarted() {
-  if (seqSent == seq.count && fabsf(position() - seq.target()) < 0.3f) {
+  if (seqSent == seq.count && fabsf(position() - toPos(seq.target())) < 0.3f) {
     seqSent = -1; seqMoving = false; seq.resetPoint();
     return false;
   }
-  const char* e = motion.go(position(), seq.target());
+  const char* e = motion.go(position(), toPos(seq.target()));
   if (e) { seq.stop(); seqSent = -1; Serial.println(err(e)); return false; }
   seqSent = seq.count;
   return true;
@@ -392,7 +420,7 @@ static void control(float dt) {
   if (!seq.running || motion.busy()) return;
   if (seqMoving) {                                              // vyjet na další bod
     if (seqStarted()) return;
-  } else if (seq.hold(dt, position())) {
+  } else if (seq.hold(dt, convert(position()))) {
     Serial.println(csvRow(seq.count - 1));
     seqMoving = seq.running;
   }

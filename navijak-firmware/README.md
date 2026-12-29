@@ -38,7 +38,23 @@ přihlášení, ovládat ji může každý v téže síti.
 3. S lankem dej `+5`. Musí se odvíjet, jinak `set motordir -1`.
 4. Zkontroluj koncák: `status` ukáže `"home":1` při stisku a `0` jinak. Pak „Najít nulu“.
 5. Kalibrace: zajeď na 5 a víc míst přes celý rozsah, u každého změř délku ocelovým pásmem a dej
-   „Přidat bod“. Nakonec „Spočítat“ a znovu najdi nulu.
+   „Přidat bod“. Nakonec „Spočítat“.
+
+## Radar zavěšený přes horní kladku
+
+Nula (koncák) je horní poloha radaru, odvíjením radar klesá.
+
+1. Najdi nulu. Změř pásmem svisle výšku radaru nad podlahou a dej „Teď je tahle výška“
+   (nebo `height 2750`).
+2. Od té chvíle se všechno zadává i ukazuje jako **výška nad podlahou**: `go 1500`, `seq 2500 500 100 10`,
+   `+` zvedá, `−` spouští. Nastavení přežije vypnutí, jen je po zapnutí potřeba znovu najít nulu.
+3. Kalibruj stejně jako výše, jen do bodů piš změřenou výšku. „Spočítat“ zpřesní i horní polohu.
+4. Níž než 100 mm nad podlahu radar nesjede, mění se to příkazem `set minheight`.
+5. Dobu stání dej aspoň 10 s, ať se závěs uklidní.
+
+Výšku měř ke stejnému místu radaru, od kterého počítá vzdálenost on.
+Příkaz `off` a výpadek napájení uvolní motor a radar může sjet dolů. Zajisti ho druhým lankem
+a nikdy pod ním nestůj.
 
 ## Měřicí řada pro radar
 
@@ -52,9 +68,9 @@ lze během stání posílat po USB (`r 1234.5`) nebo po síti:
 ## Příkazy
 
 `go X`, `jog D`, `stop`, `off`, `on`, `home`, `zero [X]`, `ack`, `point X`, `points`, `clear`, `fit`,
-`seq OD DO KROK SEKUNDY`, `r X`, `csv`, `set NÁZEV HODNOTA`, `status`, `help`
+`height X`, `height off`, `seq OD DO KROK SEKUNDY`, `r X`, `csv`, `set NÁZEV HODNOTA`, `status`, `help`
 
-`set`: `mmrev` (mm lanka na otáčku), `stepsmm`, `max` (dovolené odvinutí), `speed`, `accel`,
+`set`: `mmrev` (mm lanka na otáčku), `stepsmm`, `max` (dovolené odvinutí), `minheight`, `speed`, `accel`,
 `encdir`, `motordir`, `home`.
 
 ## Co firmware hlídá
