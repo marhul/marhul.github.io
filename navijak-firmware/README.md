@@ -33,7 +33,7 @@ přihlášení, ovládat ji může každý v téže síti.
 
 ## První spuštění
 
-1. Proud A4988 nastav co nejmenší, se kterým to ještě táhne. Převod 1:50 vyvine velkou sílu.
+1. Proud A4988 nastav asi na 0,5 A, víc jen když to netáhne. Převod 1:50 vyvine velkou sílu.
 2. Bez lanka otoč měřicím kolečkem ve směru odvíjení. Údaj musí růst, jinak `set encdir -1`.
 3. S lankem dej `+5`. Musí se odvíjet, jinak `set motordir -1`.
 4. Zkontroluj koncák: `status` ukáže `"home":1` při stisku a `0` jinak. Pak „Najít nulu“.
@@ -53,8 +53,9 @@ Nula (koncák) je horní poloha radaru, odvíjením radar klesá.
 5. Dobu stání dej aspoň 10 s, ať se závěs uklidní.
 
 Výšku měř ke stejnému místu radaru, od kterého počítá vzdálenost on.
-Příkaz `off` a výpadek napájení uvolní motor a radar může sjet dolů. Zajisti ho druhým lankem
-a nikdy pod ním nestůj.
+Příkaz `off` a výpadek napájení uvolní motor a radar může sjet dolů. Radar veď po dvou
+svislých vodicích lankách s vlastními kotvami a pod nejnižší měřenou výšku dej na ně pevné zarážky.
+Nikdy pod radarem nestůj.
 
 ## Měřicí řada pro radar
 
