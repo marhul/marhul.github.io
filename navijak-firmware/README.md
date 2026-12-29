@@ -33,7 +33,7 @@ přihlášení, ovládat ji může každý v téže síti.
 
 ## První spuštění
 
-1. Proud A4988 nastav co nejmenší, se kterým to ještě táhne. Převod 1:46 vyvine velkou sílu.
+1. Proud A4988 nastav co nejmenší, se kterým to ještě táhne. Převod 1:50 vyvine velkou sílu.
 2. Bez lanka otoč měřicím kolečkem ve směru odvíjení. Údaj musí růst, jinak `set encdir -1`.
 3. S lankem dej `+5`. Musí se odvíjet, jinak `set motordir -1`.
 4. Zkontroluj koncák: `status` ukáže `"home":1` při stisku a `0` jinak. Pak „Najít nulu“.
